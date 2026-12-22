@@ -111,6 +111,35 @@ async function askGemini(prompt) {
   return { error: last };
 }
 
+async function askGitHubModels(prompt) {
+  const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
+  if (!token) return { error: 'no GitHub token available for the fallback model' };
+  let last = 'no model attempted';
+  for (const model of ['openai/gpt-4.1-mini', 'openai/gpt-4o-mini']) {
+    try {
+      const res = await fetch('https://models.github.ai/inference/chat/completions', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({
+          model,
+          temperature: 0.2,
+          response_format: { type: 'json_object' },
+          messages: [{ role: 'user', content: prompt }],
+        }),
+      });
+      const text = await res.text();
+      if (!res.ok) { last = `${model}: HTTP ${res.status} ${text.slice(0, 300)}`; continue; }
+      const data = JSON.parse(text);
+      const out = data?.choices?.[0]?.message?.content || '';
+      if (!out) { last = `${model}: empty choice`; continue; }
+      return { model: `GitHub Models ${model}`, text: out };
+    } catch (err) {
+      last = `${model}: ${err.message}`;
+    }
+  }
+  return { error: last };
+}
+
 const contextFiles = ['README.md', 'checks.json', 'monitor.mjs']
   .map((p) => { try { return `--- ${p} ---\n${readFileSync(p, 'utf8').slice(0, 14000)}`; } catch { return ''; } })
   .filter(Boolean)
@@ -138,10 +167,14 @@ Rules:
 let proposal = { error: 'not attempted' };
 let diagnosis = '';
 try {
-  const answer = await askGemini(prompt);
+  let answer = await askGemini(prompt);
   if (answer.error) {
-    proposal = { error: answer.error };
-    console.log(`Gemini unavailable: ${answer.error}`);
+    console.log(`Gemini unavailable (${answer.error}); falling back to GitHub Models`);
+    answer = await askGitHubModels(prompt);
+  }
+  if (answer.error) {
+    proposal = { error: `Gemini and the fallback model both failed: ${answer.error}` };
+    console.log(proposal.error);
   } else {
     const cleaned = answer.text.replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
     const parsed = JSON.parse(cleaned);
@@ -201,6 +234,8 @@ const prBody = [
   '',
   `**Checks:** ${findings.map((f) => '`' + f.check + '`' + (isAdvisory(f) ? ' (advisory)' : '')).join(', ')}`,
   `**Run:** ${runUrl || 'local run'}`,
+  '',
+  `**Drafted by:** ${proposal.model || 'Gemini'}`,
   '',
   '### Diagnosis',
   diagnosis || '_none returned_',
