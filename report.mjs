@@ -87,7 +87,7 @@ const MODELS = [...new Set([process.env.GEMINI_MODEL, 'gemini-flash-latest', 'ge
 async function askGemini(prompt) {
   const key = process.env.GEMINI_API_KEY;
   if (!key) return { error: 'GEMINI_API_KEY is not set as a repository secret' };
-  let last = 'no model attempted';
+  const errors = [];
   for (const model of MODELS) {
     try {
       const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
@@ -99,22 +99,35 @@ async function askGemini(prompt) {
         }),
       });
       const text = await res.text();
-      if (!res.ok) { last = `${model}: HTTP ${res.status} ${text.slice(0, 300)}`; continue; }
+      if (!res.ok) { errors.push(`${model}: HTTP ${res.status} ${text.replace(/\s+/g, ' ').slice(0, 240)}`); continue; }
       const data = JSON.parse(text);
       const out = (data?.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('');
-      if (!out) { last = `${model}: empty candidate`; continue; }
+      if (!out) { errors.push(`${model}: empty candidate`); continue; }
       return { model, text: out };
     } catch (err) {
-      last = `${model}: ${err.message}`;
+      errors.push(`${model}: ${err.message}`);
     }
   }
-  return { error: last };
+  try {
+    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models', { headers: { 'x-goog-api-key': key } });
+    const text = await res.text();
+    if (!res.ok) errors.push(`list models: HTTP ${res.status} ${text.replace(/\s+/g, ' ').slice(0, 200)}`);
+    else {
+      const data = JSON.parse(text);
+      const names = (data.models || [])
+        .filter((m) => (m.supportedGenerationMethods || []).includes('generateContent'))
+        .map((m) => String(m.name).replace('models/', ''))
+        .slice(0, 40);
+      errors.push(`available generateContent models: ${names.join(', ') || '(none)'}`);
+    }
+  } catch (e) { errors.push(`list models: ${e.message}`); }
+  return { error: errors.join(' | ') || 'no model attempted' };
 }
 
 async function askGitHubModels(prompt) {
   const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
   if (!token) return { error: 'no GitHub token available for the fallback model' };
-  let last = 'no model attempted';
+  const errors = [];
   for (const model of ['openai/gpt-4.1-mini', 'openai/gpt-4o-mini']) {
     try {
       const res = await fetch('https://models.github.ai/inference/chat/completions', {
@@ -128,16 +141,17 @@ async function askGitHubModels(prompt) {
         }),
       });
       const text = await res.text();
-      if (!res.ok) { last = `${model}: HTTP ${res.status} ${text.slice(0, 300)}`; continue; }
-      const data = JSON.parse(text);
+      if (!res.ok) { errors.push(`${model}: HTTP ${res.status} ${text.replace(/\s+/g, ' ').slice(0, 240)}`); continue; }
+      let data;
+      try { data = JSON.parse(text); } catch { errors.push(`${model}: non-JSON body ${JSON.stringify(text.slice(0, 120))}`); continue; }
       const out = data?.choices?.[0]?.message?.content || '';
-      if (!out) { last = `${model}: empty choice`; continue; }
+      if (!out) { errors.push(`${model}: empty choice`); continue; }
       return { model: `GitHub Models ${model}`, text: out };
     } catch (err) {
-      last = `${model}: ${err.message}`;
+      errors.push(`${model}: ${err.message}`);
     }
   }
-  return { error: last };
+  return { error: errors.join(' | ') || 'no model attempted' };
 }
 
 const contextFiles = ['README.md', 'checks.json', 'monitor.mjs']
