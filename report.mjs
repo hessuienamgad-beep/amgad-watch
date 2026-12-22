@@ -201,12 +201,13 @@ let proposal = { error: 'not attempted' };
 let diagnosis = '';
 try {
   let answer = await askGemini(prompt);
+  const geminiError = answer.error || null;
   if (answer.error) {
     console.log(`Gemini unavailable (${answer.error}); falling back to GitHub Models`);
     answer = await askGitHubModels(prompt);
   }
   if (answer.error) {
-    proposal = { error: `Gemini and the fallback model both failed: ${answer.error}` };
+    proposal = { error: `Gemini: ${geminiError} || fallback: ${answer.error}` };
     console.log(proposal.error);
   } else {
     const cleaned = answer.text.replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
