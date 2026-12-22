@@ -65,7 +65,7 @@ for (const f of findings) {
   const title = `[watch] ${f.check} failing`;
   const found = open.find((i) => String(i.body || '').includes(marker(f.check)));
   if (!found) {
-    const created = JSON.parse(gh(['issue', 'create', '--title', title, '--label', 'monitor', '--body', issueBody(f)]));
+    const created = JSON.parse(gh(['issue', 'create', '--title', title, '--label', 'monitor', '--body', issueBody(f), '--json', 'number,url']));
     issueNumbers.push(created.number);
     console.log(`opened issue #${created.number} for ${f.check}`);
     continue;
@@ -250,7 +250,7 @@ const prBody = [
 ].join('\n');
 
 writeFileSync('/tmp/pr-body.md', prBody);
-const pr = JSON.parse(gh(['pr', 'create', '--base', 'main', '--head', branch, '--title', `fix: AI-drafted repair for ${findings.length} failing check(s)`, '--body-file', '/tmp/pr-body.md', '--label', 'ai-fix']));
+const pr = JSON.parse(gh(['pr', 'create', '--base', 'main', '--head', branch, '--title', `fix: AI-drafted repair for ${findings.length} failing check(s)`, '--body-file', '/tmp/pr-body.md', '--label', 'ai-fix', '--json', 'number,url']));
 console.log(`opened PR #${pr.number}: ${pr.url}`);
 
 sh('git', ['checkout', 'main']);
