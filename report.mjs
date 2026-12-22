@@ -79,9 +79,12 @@ for (const f of findings) {
   const title = `[watch] ${f.check} failing`;
   const found = open.find((i) => String(i.body || '').includes(marker(f.check)));
   if (!found) {
-    const created = JSON.parse(gh(['issue', 'create', '--title', title, '--label', 'monitor', '--body', issueBody(f), '--json', 'number,url']));
-    issueNumbers.push(created.number);
-    console.log(`opened issue #${created.number} for ${f.check}`);
+    // gh issue create prints the new issue URL, so the number comes from that line.
+    const createdOut = gh(['issue', 'create', '--title', title, '--label', 'monitor', '--body', issueBody(f)]);
+    const createdUrl = (createdOut.match(/https?:\/\/\S+/) || [])[0] || '';
+    const createdNumber = Number((createdUrl.match(/\/(\d+)\s*$/) || [])[1] || 0);
+    issueNumbers.push(createdNumber);
+    console.log(`opened issue #${createdNumber} for ${f.check}: ${createdUrl}`);
     continue;
   }
   issueNumbers.push(found.number);
@@ -278,8 +281,8 @@ const prBody = [
 ].join('\n');
 
 writeFileSync('/tmp/pr-body.md', prBody);
-const pr = JSON.parse(gh(['pr', 'create', '--base', 'main', '--head', branch, '--title', `fix: AI-drafted repair for ${findings.length} failing check(s)`, '--body-file', '/tmp/pr-body.md', '--label', 'ai-fix', '--json', 'number,url']));
-console.log(`opened PR #${pr.number}: ${pr.url}`);
+const prOut = gh(['pr', 'create', '--base', 'main', '--head', branch, '--title', `fix: AI-drafted repair for ${findings.length} failing check(s)`, '--body-file', '/tmp/pr-body.md', '--label', 'ai-fix']);
+console.log(`opened PR: ${(prOut.match(/https?:\/\/\S+/) || [])[0] || prOut}`);
 
 sh('git', ['checkout', 'main']);
 process.exit(0);
