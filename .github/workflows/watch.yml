@@ -1,0 +1,88 @@
+name: watch
+
+# Independent health monitor for the Amgad Prime AI Plus stack.
+# Free tier only: public repo, GitHub-hosted runners, no paid minutes, no card.
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+    inputs:
+      force_all:
+        description: Also run the slow render-queue probe
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: amgad-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Run health checks
+        id: checks
+        continue-on-error: true
+        env:
+          FORCE_ALL_CHECKS: ${{ inputs.force_all && '1' || '' }}
+        run: node monitor.mjs
+
+      - name: Open issues and draft the fix pull request
+        # report.mjs decides: it exits immediately when the run found nothing.
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: node report.mjs
+
+      - name: Upload the run report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: report
+          path: report.json
+          retention-days: 14
+
+      - name: Heartbeat commit
+        # GitHub disables scheduled workflows after 60 days without repo activity.
+        if: always()
+        env:
+          RESULT: ${{ steps.checks.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          git config user.name "amgad-watch"
+          git config user.email "amgad-watch@users.noreply.github.com"
+          git checkout -- . || true
+          git checkout main || true
+          node -e '
+            const fs = require("fs");
+            const p = "heartbeat.json";
+            let h = { beats: [] };
+            try { h = JSON.parse(fs.readFileSync(p, "utf8")); } catch (e) {}
+            const at = new Date().toISOString();
+            h.last_run = at;
+            h.last_result = process.env.RESULT || "unknown";
+            h.last_run_url = process.env.RUN_URL || null;
+            h.beats = [{ at, result: h.last_result }, ...(h.beats || [])].slice(0, 96);
+            fs.writeFileSync(p, JSON.stringify(h, null, 2) + "\n");
+          '
+          git add heartbeat.json
+          git commit -m "chore: heartbeat $(date -u +%Y-%m-%dT%H:%M:%SZ) [skip ci]" || echo "heartbeat unchanged"
+          git push origin main || echo "heartbeat push skipped"
