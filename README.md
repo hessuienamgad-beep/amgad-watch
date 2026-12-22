@@ -56,7 +56,9 @@ keeps the schedule alive and doubles as proof the monitor itself is running.
 
 ## The second pair of eyes
 
-`worker/worker.js` is a Cloudflare Worker with a single cron trigger
+`worker/worker.js` is a Cloudflare Worker with a single cron trigger. **Status: written and
+committed, not deployed.** It is kept here as the second pair of eyes for when the
+Cloudflare dashboard is reachable; until it is deployed, GitHub Actions is the only watcher.
 (`*/15 * * * *`). It checks the app surfaces and the age of this repo's last
 commit, so a silent GitHub outage is visible from outside GitHub. It serves live
 status at its own URL (`/` or `/status`) and logs every result to Workers Logs.
