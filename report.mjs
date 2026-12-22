@@ -77,7 +77,9 @@ const issueNumbers = [];
 
 for (const f of findings) {
   const title = `[watch] ${f.check} failing`;
-  const found = open.find((i) => String(i.body || '').includes(marker(f.check)));
+  // Match on the title, not a marker in the body: a crash issue that quotes a
+  // full issue body would otherwise be mistaken for that check's issue.
+  const found = open.find((i) => i.title === title);
   if (!found) {
     // gh issue create prints the new issue URL, so the number comes from that line.
     const createdOut = gh(['issue', 'create', '--title', title, '--label', 'monitor', '--body', issueBody(f)]);
