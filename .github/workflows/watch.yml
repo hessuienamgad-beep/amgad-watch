@@ -39,8 +39,9 @@ jobs:
           node-version: '20'
 
       - name: Run health checks
+        # No continue-on-error: a failing check must turn the run red. The
+        # reporting step below still runs, because it is gated on always().
         id: checks
-        continue-on-error: true
         env:
           FORCE_ALL_CHECKS: ${{ inputs.force_all && '1' || '' }}
         run: node monitor.mjs
