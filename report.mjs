@@ -237,9 +237,22 @@ const noteToIssues = (body) => {
   }
 };
 
+const keyProblem = /API_KEY_INVALID|API key not valid|GEMINI_API_KEY is not set/i.test(proposal.error || '');
 if (!files.length) {
   const reason = proposal.error
-    ? `Automated repair skipped: ${proposal.error}.`
+    ? keyProblem
+      ? [
+          '**This is a key problem, not a monitoring problem.**',
+          '',
+          'The monitor ran and the finding above is real. The AI that drafts the patch could not run because the repository secret `GEMINI_API_KEY` was rejected:',
+          '',
+          '```',
+          String(proposal.error).slice(0, 400),
+          '```',
+          '',
+          'Replace the key in Settings -> Secrets and variables -> Actions -> `GEMINI_API_KEY`. The next failing run will draft a pull request. Nothing about the app is implied by this comment.',
+        ].join('\n')
+      : `Automated repair skipped: ${String(proposal.error).slice(0, 600)}.`
     : `Gemini reviewed the findings and proposed no code change.\n\n${diagnosis || ''}`;
   noteToIssues(`${reason}\n\nA human needs to handle this surface; nothing was changed in the repo.`);
   console.log('no patch proposed - commented on the open issues');
