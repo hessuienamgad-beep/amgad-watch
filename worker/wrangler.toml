@@ -1,0 +1,12 @@
+name = "amgad-watch"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+# One cron trigger only: the Cloudflare free plan allows a small number per
+# account and the rest are used by the app's own gateways.
+[triggers]
+crons = ["*/15 * * * *"]
+
+# Optional secret, set with: wrangler secret put GH_TOKEN
+# Without it the Worker still checks and still serves /status, it just cannot
+# open a GitHub issue on its own.
