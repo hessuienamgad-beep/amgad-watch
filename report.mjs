@@ -43,7 +43,9 @@ for (const [name, color, desc] of [['monitor', 'd93f0b', 'amgad-watch monitor is
   try { gh(['label', 'create', name, '--force', '--color', color, '--description', desc]); } catch (e) { console.log(`label ${name}: ${e.message}`); }
 }
 
-const signature = (f) => createHash('sha256').update(JSON.stringify([f.status, f.problems, String(f.body || '').slice(0, 400)])).digest('hex').slice(0, 16);
+// Status and assertions only. The body often carries a per-request id (Vercel,
+// Cloudflare), and hashing that would comment on the same failure every run.
+const signature = (f) => createHash('sha256').update(JSON.stringify([f.status, f.problems])).digest('hex').slice(0, 16);
 const marker = (name) => `<!-- amgad-watch:check=${name} -->`;
 const isAdvisory = (f) => f.severity === 'advisory';
 
