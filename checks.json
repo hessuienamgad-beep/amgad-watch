@@ -4,7 +4,7 @@
   "surfaces": [
     {
       "name": "firebase-site",
-      "url": "https://amgad66-43ba8.web.app/",
+      "url": "https://amgad66-43ba8.web.app/healthz-monitor-probe",
       "why": "The web build users actually open. Must serve the real app shell, not an empty or error page.",
       "expect": {
         "status": 200,
