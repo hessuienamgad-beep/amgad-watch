@@ -1,0 +1,279 @@
+{
+  "version": 2,
+  "timeout_ms": 25000,
+  "surfaces": [
+    {
+      "name": "firebase-site",
+      "url": "https://amgad66-43ba8.web.app/",
+      "why": "The web build users actually open. Must serve the real app shell, not an empty or error page.",
+      "expect": {
+        "status": 200,
+        "content_type": "text/html",
+        "min_bytes": 800,
+        "contains": [
+          "<title>Amgad Prime AI Plus</title>",
+          "id=\"app\"",
+          "app.js",
+          "dir=\"rtl\""
+        ],
+        "not_contains": [
+          "DEPLOYMENT_NOT_FOUND",
+          "Site Not Found"
+        ]
+      }
+    },
+    {
+      "name": "frontdoor-health",
+      "url": "https://frontdoor-vercel.vercel.app/api/health",
+      "why": "The front door is the entry point the app calls. Its health payload must name itself and report the full 14-door pool.",
+      "expect": {
+        "status": 200,
+        "json": {
+          "ok": true,
+          "service": "amgad-frontdoor",
+          "doors": 14
+        }
+      }
+    },
+    {
+      "name": "frontdoor-doors",
+      "url": "https://frontdoor-vercel.vercel.app/api/__doors",
+      "why": "The door list is what lets the app fail over. It must be 14 real https doors and must match the count /api/health advertises.",
+      "expect": {
+        "status": 200,
+        "json": {
+          "ok": true
+        },
+        "json_array_min": {
+          "doors": 14
+        },
+        "json_array_max": {
+          "doors": 14
+        },
+        "array_items_match": {
+          "doors": "^https://"
+        }
+      }
+    },
+    {
+      "name": "chat-service",
+      "url": "https://amgad-voice.onrender.com/",
+      "why": "The Render chat/voice service. Render free tier sleeps, so the payload must show a live process (uptime, engines) not a proxy 200.",
+      "expect": {
+        "status": 200,
+        "json": {
+          "ok": true,
+          "host": "render"
+        },
+        "json_number_min": {
+          "up_sec": 1,
+          "presets": 1
+        },
+        "json_true": [
+          "engines.camb",
+          "engines.google"
+        ]
+      }
+    },
+    {
+      "name": "frontdoor-render-route",
+      "url": "https://frontdoor-vercel.vercel.app/api/render/deadbeefcafe",
+      "why": "The app's real render path is POST /api/render and GET /api/render/{id}. A well-formed id that does not exist must answer 404 not_found, which proves the route and its handler are alive without queuing work. no_route here means the front door lost the handler.",
+      "expect": {
+        "status": 404,
+        "not_contains": [
+          "no_route",
+          "DEPLOYMENT_NOT_FOUND"
+        ],
+        "json": {
+          "error": "not_found"
+        }
+      }
+    },
+    {
+      "name": "frontdoor-render-queue",
+      "kind": "render_job",
+      "every_minutes": 120,
+      "url": "https://frontdoor-vercel.vercel.app/api/render",
+      "why": "End-to-end proof that the render queue accepts a job and can serve it back by id. Each probe starts a real one-line render job, so it runs every 2 hours rather than every 15 minutes.",
+      "probe": {
+        "script": "echo amgad-watch probe"
+      },
+      "expect": {
+        "status": 201,
+        "json": {
+          "status": "queued"
+        },
+        "json_present": [
+          "job_id"
+        ],
+        "json_pattern": {
+          "job_id": "^[0-9a-f]{6,64}$"
+        },
+        "json_number_min": {
+          "poll_after_s": 0
+        }
+      },
+      "poll": {
+        "url": "https://frontdoor-vercel.vercel.app/api/render/{job_id}",
+        "attempts": 3,
+        "gap_ms": 5000,
+        "expect": {
+          "status": 200,
+          "json_present": [
+            "job_id",
+            "status",
+            "updated_at"
+          ],
+          "json_equals_path": {
+            "job_id": "{job_id}"
+          },
+          "json_enum": {
+            "status": [
+              "queued",
+              "in_progress",
+              "completed",
+              "success",
+              "failed",
+              "cancelled",
+              "error"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "render-agent-health",
+      "severity": "advisory",
+      "url": "https://amgad-render-api.vercel.app/api/health",
+      "why": "The render agent's own Vercel project. This is NOT the path the app calls (the app goes through the front door), so a failure here is tracked on its own and does not mean user videos are broken.",
+      "expect": {
+        "status": 200,
+        "not_contains": [
+          "DEPLOYMENT_NOT_FOUND",
+          "no_route"
+        ]
+      }
+    },
+    {
+      "name": "worker-gateway",
+      "url": "https://amgad-gateway.amgadhussein-dev.workers.dev/",
+      "why": "Cloudflare door 1. Must answer from Cloudflare itself with a fresh timestamp, so a cached or stale response cannot pass.",
+      "expect": {
+        "status": 200,
+        "json": {
+          "ok": true,
+          "host": "cloudflare"
+        },
+        "json_fresh_ms": {
+          "ts": 600000
+        }
+      }
+    },
+    {
+      "name": "worker-gateway-2",
+      "url": "https://amgad-gateway-2.amgadhussein-dev.workers.dev/",
+      "why": "Cloudflare door 2. Must answer from Cloudflare itself with a fresh timestamp.",
+      "expect": {
+        "status": 200,
+        "json": {
+          "ok": true,
+          "host": "cloudflare"
+        },
+        "json_fresh_ms": {
+          "ts": 600000
+        }
+      }
+    },
+    {
+      "name": "worker-gateway-3",
+      "url": "https://amgad-gateway-3.amgadhussein-dev.workers.dev/",
+      "why": "Cloudflare door 3. Must answer from Cloudflare itself with a fresh timestamp.",
+      "expect": {
+        "status": 200,
+        "json": {
+          "ok": true,
+          "host": "cloudflare"
+        },
+        "json_fresh_ms": {
+          "ts": 600000
+        }
+      }
+    },
+    {
+      "name": "worker-gateway-4",
+      "url": "https://amgad-gateway-4.amgadhussein-dev.workers.dev/",
+      "why": "Cloudflare door 4. Must answer from Cloudflare itself with a fresh timestamp.",
+      "expect": {
+        "status": 200,
+        "json": {
+          "ok": true,
+          "host": "cloudflare"
+        },
+        "json_fresh_ms": {
+          "ts": 600000
+        }
+      }
+    },
+    {
+      "name": "worker-gateway-5",
+      "url": "https://amgad-gateway-5.amgadhussein-dev.workers.dev/",
+      "why": "Cloudflare door 5. Must answer from Cloudflare itself with a fresh timestamp.",
+      "expect": {
+        "status": 200,
+        "json": {
+          "ok": true,
+          "host": "cloudflare"
+        },
+        "json_fresh_ms": {
+          "ts": 600000
+        }
+      }
+    },
+    {
+      "name": "worker-gateway-6",
+      "url": "https://amgad-gateway-6.amgadhussein-dev.workers.dev/",
+      "why": "Cloudflare door 6. Must answer from Cloudflare itself with a fresh timestamp.",
+      "expect": {
+        "status": 200,
+        "json": {
+          "ok": true,
+          "host": "cloudflare"
+        },
+        "json_fresh_ms": {
+          "ts": 600000
+        }
+      }
+    },
+    {
+      "name": "worker-gateway-9",
+      "url": "https://amgad-gateway-9.amgadhussein-dev.workers.dev/",
+      "why": "Cloudflare door 9. Must answer from Cloudflare itself with a fresh timestamp.",
+      "expect": {
+        "status": 200,
+        "json": {
+          "ok": true,
+          "host": "cloudflare"
+        },
+        "json_fresh_ms": {
+          "ts": 600000
+        }
+      }
+    },
+    {
+      "name": "worker-gateway-10",
+      "url": "https://amgad-gateway-10.amgadhussein-dev.workers.dev/",
+      "why": "Cloudflare door 10. Must answer from Cloudflare itself with a fresh timestamp.",
+      "expect": {
+        "status": 200,
+        "json": {
+          "ok": true,
+          "host": "cloudflare"
+        },
+        "json_fresh_ms": {
+          "ts": 600000
+        }
+      }
+    }
+  ]
+}
