@@ -6,6 +6,20 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { dirname } from 'node:path';
 
+// A monitor that dies silently is worse than no monitor: surface our own crash as an issue.
+function crash(err) {
+  const body = `The report step crashed at ${new Date().toISOString()}.\n\n\`\`\`\n${(err && err.stack) || String(err)}\n\`\`\``;
+  try {
+    execFileSync('gh', ['issue', 'create', '--title', '[watch] report step crashed', '--label', 'monitor', '--body', body], { encoding: 'utf8' });
+  } catch (e) {
+    console.log(`could not open a crash issue: ${e.message}`);
+  }
+  console.log(body);
+  process.exit(1);
+}
+process.on('uncaughtException', crash);
+process.on('unhandledRejection', crash);
+
 const repo = process.env.GITHUB_REPOSITORY || 'hessuienamgad-beep/amgad-watch';
 const server = process.env.GITHUB_SERVER_URL || 'https://github.com';
 const runUrl = process.env.GITHUB_RUN_ID ? `${server}/${repo}/actions/runs/${process.env.GITHUB_RUN_ID}` : null;
